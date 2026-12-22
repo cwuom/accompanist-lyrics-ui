@@ -92,6 +92,7 @@ private const val ManualViewportRecenterRefineBaseDurationMs = 90
 private const val ManualViewportRecenterRefineDistanceDivisorPx = 10f
 private const val ManualViewportRecenterMaxPasses = 3
 private const val VisibleItemStrideFallbackPx = 96f
+private const val SyncedLineLeadingEm = 0.2f
 private val ManualViewportRecenterEasing = CubicBezierEasing(0.18f, 0.96f, 0.28f, 1f)
 
 internal enum class FocusedLineScrollMode {
@@ -415,6 +416,7 @@ private suspend fun LazyListState.realignFocusedLineAfterLayout(
  * @param useBlurEffect Whether to apply blur effect to non-active lines.
  * @param offset The vertical padding/offset at the start and end of the list.
  * @param showDebugRectangles Debug flag to draw bounding boxes around glyphs.
+ * @param lineSpacingScale Scales the space between lyric lines and between the rows of a wrapped line.
  */
 @OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
@@ -636,6 +638,7 @@ fun KaraokeLyricsView(
 
     val scrollInCode = remember { mutableStateOf(false) }
     val lastAutoScrollIndex = remember(lyrics) { mutableStateOf<Int?>(null) }
+    val alignedLineSpacingScale = remember(lyrics) { mutableStateOf(lineSpacingScale) }
     val suppressPlacementAnimation = remember(lyrics) { mutableStateOf(true) }
     val manualViewportRecenterPending = remember(lyrics) { mutableStateOf(false) }
     val manualViewportRecenterTriggerIndex = remember(lyrics) { mutableStateOf<Int?>(null) }
@@ -760,14 +763,17 @@ fun KaraokeLyricsView(
                     }
                 }
                 lastAutoScrollIndex.value = firstIndex
-                if (!animateViewportScroll &&
-                    shouldRealignFocusedLineAfterLayout(previousAutoScrollIndex, firstIndex)
+                // 行距刚变时读到的还是旧布局的位置，要等新布局排完再对齐一次
+                val lineSpacingChanged = alignedLineSpacingScale.value != lineSpacingScale
+                if (lineSpacingChanged || (!animateViewportScroll &&
+                    shouldRealignFocusedLineAfterLayout(previousAutoScrollIndex, firstIndex))
                 ) {
                     listState.realignFocusedLineAfterLayout(
                         targetIndex = firstIndex,
                         stableOffsetPx = stableOffsetPx,
                         keepAliveZonePx = keepAliveZonePx
                     )
+                    alignedLineSpacingScale.value = lineSpacingScale
                 }
                 if (placementSuppressionTailMs > 0L) {
                     delay(placementSuppressionTailMs)
@@ -971,7 +977,9 @@ fun KaraokeLyricsView(
                                         SyncedLineText(
                                             line = line,
                                             isLineRtl = isLineRtl,
-                                            textStyle = stableNormalTextStyle.copy(lineHeight = 1.2.em),
+                                            textStyle = stableNormalTextStyle.copy(
+                                                lineHeight = (1f + SyncedLineLeadingEm * lineSpacingScale).em
+                                            ),
                                             textColor = textColor,
                                             showTranslation = showTranslation,
                                             lineSpacingScale = lineSpacingScale,

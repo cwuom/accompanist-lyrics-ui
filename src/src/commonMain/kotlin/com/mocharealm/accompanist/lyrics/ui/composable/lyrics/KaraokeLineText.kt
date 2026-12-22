@@ -394,6 +394,7 @@ private fun DrawScope.drawRowText(
  * @param precalculatedLayouts Optional pre-calculated layouts (optimization).
  * @param isDuoView Whether this line is part of a duet view.
  * @param textMeasurer Text measurer for layout (default provided).
+ * @param lineSpacingScale Scales the space around the line and between its wrapped rows; one row keeps its height.
  */
 @Composable
 fun KaraokeLineText(
@@ -580,8 +581,17 @@ fun KaraokeLineText(
                 textMeasurer.measure("M", phoneticTextStyle).size.height.toFloat()
             }
 
+            val rowSpacing = remember(textStyle, lineHeight, lineSpacingScale, density) {
+                val fontSizePx = if (textStyle.fontSize.isSp) {
+                    with(density) { textStyle.fontSize.toPx() }
+                } else {
+                    lineHeight
+                }
+                resolveWrappedRowSpacingPx(lineHeight, fontSizePx, lineSpacingScale)
+            }
+
             val finalLineLayouts = remember(
-                wrappedLines, availableWidthPx, lineHeight, isLineRtl, isRightAligned, showPhonetic
+                wrappedLines, availableWidthPx, lineHeight, isLineRtl, isRightAligned, showPhonetic, rowSpacing
             ) {
                 calculateStaticLineLayout(
                     wrappedLines = wrappedLines,
@@ -589,7 +599,8 @@ fun KaraokeLineText(
                     canvasWidth = availableWidthPx,
                     lineHeight = lineHeight,
                     phoneticHeight = if (showPhonetic) phoneticHeight else 0f,
-                    isRtl = isLineRtl
+                    isRtl = isLineRtl,
+                    rowSpacingPx = rowSpacing
                 )
             }
 
@@ -605,8 +616,9 @@ fun KaraokeLineText(
                 showPhonetic && initialLayouts.any { it.phoneticLayoutResult != null }
             }
 
-            val totalHeight = remember(wrappedLines, lineHeight, hasPhonetics, phoneticHeight) {
-                var height = lineHeight * wrappedLines.size
+            val totalHeight = remember(wrappedLines, lineHeight, hasPhonetics, phoneticHeight, rowSpacing) {
+                var height = lineHeight * wrappedLines.size +
+                    rowSpacing * (wrappedLines.size - 1).coerceAtLeast(0)
                 if (hasPhonetics) {
                     height += phoneticHeight * wrappedLines.size
                 }

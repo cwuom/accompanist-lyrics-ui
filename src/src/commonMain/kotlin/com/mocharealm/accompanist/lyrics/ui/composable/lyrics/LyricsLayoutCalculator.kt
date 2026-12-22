@@ -323,6 +323,15 @@ fun calculateBalancedLines(
 }
 
 /**
+ * 折行后行与行之间增减的像素。只缩放行高超出字号的部分，文字本身不会互相压住。
+ */
+internal fun resolveWrappedRowSpacingPx(
+    lineHeightPx: Float,
+    fontSizePx: Float,
+    lineSpacingScale: Float
+): Float = (lineHeightPx - fontSizePx).coerceAtLeast(0f) * (lineSpacingScale - 1f)
+
+/**
  * 修复版：移除 Alignment 依赖，使用布尔值控制布局起始点，解决 RTL 居中问题
  */
 fun calculateStaticLineLayout(
@@ -331,7 +340,8 @@ fun calculateStaticLineLayout(
     canvasWidth: Float,
     lineHeight: Float,
     phoneticHeight: Float,
-    isRtl: Boolean
+    isRtl: Boolean,
+    rowSpacingPx: Float = 0f
 ): List<List<SyllableLayout>> {
     val layoutsByWord = mutableMapOf<Int, MutableList<SyllableLayout>>()
 
@@ -341,7 +351,7 @@ fun calculateStaticLineLayout(
         val maxBaselineInLine = wrappedLine.syllables.maxOfOrNull { it.firstBaseline } ?: 0f
         
         val rowHeight = lineHeight + if (hasPhoneticInBlock) (phoneticHeight * 0.7f) else 0f
-        val rowTopY = lineIndex * rowHeight + if (hasPhoneticInBlock) (phoneticHeight * 0.7f) else 0f
+        val rowTopY = lineIndex * (rowHeight + rowSpacingPx) + if (hasPhoneticInBlock) (phoneticHeight * 0.7f) else 0f
 
         // 如果是右对齐，起始点 = 画布宽 - 行宽。否则为 0
         val startX = if (isLineRightAligned) {

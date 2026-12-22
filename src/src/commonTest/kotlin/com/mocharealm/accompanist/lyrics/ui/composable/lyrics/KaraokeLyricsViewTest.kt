@@ -29,6 +29,14 @@ class KaraokeLyricsViewTest {
     }
 
     @Test
+    fun `wrapped row spacing scales only the part of the line height above the font size`() {
+        assertEquals(0f, resolveWrappedRowSpacingPx(lineHeightPx = 120f, fontSizePx = 100f, lineSpacingScale = 1f), 0f)
+        assertEquals(20f, resolveWrappedRowSpacingPx(lineHeightPx = 120f, fontSizePx = 100f, lineSpacingScale = 2f), 0.001f)
+        assertEquals(-10f, resolveWrappedRowSpacingPx(lineHeightPx = 120f, fontSizePx = 100f, lineSpacingScale = 0.5f), 0.001f)
+        assertEquals(0f, resolveWrappedRowSpacingPx(lineHeightPx = 90f, fontSizePx = 100f, lineSpacingScale = 2f), 0f)
+    }
+
+    @Test
     fun `resolveFocusedLinePlacementSuppressionMs keeps jump transitions suppressed longer`() {
         assertEquals(
             80L,
