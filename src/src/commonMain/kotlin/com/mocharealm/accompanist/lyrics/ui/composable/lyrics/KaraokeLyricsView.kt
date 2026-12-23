@@ -465,7 +465,8 @@ fun KaraokeLyricsView(
     blurDelta: Float = 3f,
     topFadeLength: Dp = 20.dp,
     bottomFadeLength: Dp = 100.dp,
-    showDebugRectangles: Boolean = false
+    showDebugRectangles: Boolean = false,
+    lineSpacingScale: Float = 1f
 ) {
     val density = LocalDensity.current
     val stableNormalTextStyle = remember(normalLineTextStyle) { normalLineTextStyle }
@@ -635,6 +636,7 @@ fun KaraokeLyricsView(
 
     val scrollInCode = remember { mutableStateOf(false) }
     val lastAutoScrollIndex = remember(lyrics) { mutableStateOf<Int?>(null) }
+    val lastAutoScrollLineSpacingScale = remember(lyrics) { mutableStateOf(lineSpacingScale) }
     val suppressPlacementAnimation = remember(lyrics) { mutableStateOf(true) }
     val manualViewportRecenterPending = remember(lyrics) { mutableStateOf(false) }
     val manualViewportRecenterTriggerIndex = remember(lyrics) { mutableStateOf<Int?>(null) }
@@ -661,6 +663,7 @@ fun KaraokeLyricsView(
         stableOffsetPx,
         keepAliveZonePx,
         layoutCache.size,
+        lineSpacingScale,
         isManualScrolling
     ) {
         val firstIndex = lyricsFocusState.firstIndex
@@ -677,6 +680,7 @@ fun KaraokeLyricsView(
             val items = listState.layoutInfo.visibleItemsInfo
             val targetItem = items.firstOrNull { it.index == firstIndex }
             val previousAutoScrollIndex = lastAutoScrollIndex.value
+            val lineSpacingChanged = lastAutoScrollLineSpacingScale.value != lineSpacingScale
             val scrollMode = resolveFocusedLineScrollMode(
                 previousAutoScrollIndex = previousAutoScrollIndex,
                 targetIndex = firstIndex
@@ -726,7 +730,7 @@ fun KaraokeLyricsView(
                 }
             try {
                 scrollInCode.value = true
-                suppressPlacementAnimation.value = shouldSuppressPlacement
+                suppressPlacementAnimation.value = shouldSuppressPlacement || lineSpacingChanged
                 if (useManualViewportRecenter) {
                     listState.animateFocusedLineManualRecenter(
                         targetIndex = firstIndex,
@@ -734,6 +738,9 @@ fun KaraokeLyricsView(
                         stableOffsetPx = stableOffsetPx,
                         keepAliveZonePx = keepAliveZonePx
                     )
+                } else if (lineSpacingChanged) {
+                    // Apply the anchor to the next measurement, which uses the new row heights.
+                    listState.requestScrollToItem(firstIndex, targetScrollOffset)
                 } else if (scrollOffset != null) {
                     if (scrollOffset != 0f) {
                         if (shouldAnimateVisibleScroll) {
@@ -758,8 +765,8 @@ fun KaraokeLyricsView(
                     }
                 }
                 lastAutoScrollIndex.value = firstIndex
-                if (!animateViewportScroll &&
-                    shouldRealignFocusedLineAfterLayout(previousAutoScrollIndex, firstIndex)
+                if (lineSpacingChanged || (!animateViewportScroll &&
+                    shouldRealignFocusedLineAfterLayout(previousAutoScrollIndex, firstIndex))
                 ) {
                     listState.realignFocusedLineAfterLayout(
                         targetIndex = firstIndex,
@@ -767,6 +774,7 @@ fun KaraokeLyricsView(
                         keepAliveZonePx = keepAliveZonePx
                     )
                 }
+                lastAutoScrollLineSpacingScale.value = lineSpacingScale
                 if (placementSuppressionTailMs > 0L) {
                     delay(placementSuppressionTailMs)
                 }
@@ -945,7 +953,8 @@ fun KaraokeLyricsView(
                                                 showDebugRectangles = showDebugRectangles,
                                                 showTranslation = showTranslation,
                                                 showPhonetic = showPhonetic,
-                                                precalculatedLayouts = layoutCache[index]
+                                                precalculatedLayouts = layoutCache[index],
+                                                lineSpacingScale = lineSpacingScale
                                             )
                                         }
                                     }
@@ -968,9 +977,10 @@ fun KaraokeLyricsView(
                                         SyncedLineText(
                                             line = line,
                                             isLineRtl = isLineRtl,
-                                            textStyle = stableNormalTextStyle.copy(lineHeight = 1.2.em),
+                                            textStyle = stableNormalTextStyle.copy(lineHeight = (1f + 0.2f * lineSpacingScale).em),
                                             textColor = textColor,
                                             showTranslation = showTranslation,
+                                            lineSpacingScale = lineSpacingScale,
                                         )
                                     }
                                 }

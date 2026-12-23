@@ -20,12 +20,13 @@ fun SyncedLineText(
     textStyle: TextStyle,
     textColor: Color,
     modifier: Modifier = Modifier,
-    showTranslation: Boolean = true
+    showTranslation: Boolean = true,
+    lineSpacingScale: Float = 1f
 ) {
     Column(
         modifier
             .fillMaxWidth()
-            .padding(vertical = 12.dp, horizontal = 16.dp),
+            .padding(vertical = 12.dp * lineSpacingScale, horizontal = 16.dp),
         horizontalAlignment = if (isLineRtl) Alignment.End else Alignment.Start
     ) {
         Text(
