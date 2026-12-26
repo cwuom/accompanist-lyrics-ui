@@ -461,6 +461,8 @@ fun KaraokeLyricsView(
     unfocusedLineScale: Float = 0.98f,
     activeLineAlpha: Float = 1f,
     inactiveLineAlpha: Float = 0.4f,
+    unsungWordAlpha: Float = DefaultUnsungAlpha,
+    inactiveUnsungWordAlpha: Float = unsungWordAlpha,
     offset: Dp = 32.dp,
     keepAliveZone: Dp = 100.dp,
     bottomContentInset: Dp = 0.dp,
@@ -929,6 +931,10 @@ fun KaraokeLyricsView(
                             when (line) {
                                 is KaraokeLine -> {
                                     if (line is KaraokeLine.MainKaraokeLine) {
+                                        val unsungAlpha = animateFloatAsState(
+                                            targetValue = if (isCurrentFocusLine) unsungWordAlpha else inactiveUnsungWordAlpha,
+                                            label = "unsungAlpha"
+                                        )
                                         LyricsLineItem(
                                             isFocused = isCurrentFocusLine,
                                             isRightAligned = isVisualRightAligned,
@@ -954,7 +960,8 @@ fun KaraokeLyricsView(
                                                 showTranslation = showTranslation,
                                                 showPhonetic = showPhonetic,
                                                 precalculatedLayouts = layoutCache[index],
-                                                lineSpacingScale = lineSpacingScale
+                                                lineSpacingScale = lineSpacingScale,
+                                                unsungAlpha = { unsungAlpha.value }
                                             )
                                         }
                                     }

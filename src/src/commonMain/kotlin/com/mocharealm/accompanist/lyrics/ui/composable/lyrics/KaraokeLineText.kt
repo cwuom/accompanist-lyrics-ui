@@ -63,6 +63,9 @@ private const val FixedSimpleAnimationDurationMs = 700f
 private const val MaxSimpleFloatOffsetY = 4f
 private val SimpleFloatEasing = CubicBezierEasing(0.0f, 0.0f, 0.2f, 1.0f)
 
+/** Opacity of words that have not been sung yet. */
+const val DefaultUnsungAlpha = 0.2f
+
 /**
  * Creates a horizontal gradient brush that represents the karaoke progress.
  * The gradient moves from inactive color to active color based on the current time.
@@ -70,14 +73,16 @@ private val SimpleFloatEasing = CubicBezierEasing(0.0f, 0.0f, 0.2f, 1.0f)
  * @param lineLayout The layout information for syllables in the line.
  * @param currentTimeMs The current playback time in milliseconds.
  * @param isRtl Whether the layout direction is Right-to-Left.
+ * @param unsungAlpha Opacity of the part that has not been sung yet.
  */
 private fun createLineGradientBrush(
     rowData: RowRenderData,
     currentTimeMs: Int,
-    isRtl: Boolean
+    isRtl: Boolean,
+    unsungAlpha: Float
 ): Brush {
     val activeColor = Color.White
-    val inactiveColor = Color.White.copy(alpha = 0.2f)
+    val inactiveColor = Color.White.copy(alpha = unsungAlpha.coerceIn(0f, 1f))
     val minFadeWidth = 100f
 
     val lineLayout = rowData.rowLayouts
@@ -168,6 +173,7 @@ private fun createLineGradientBrush(
  * @param blendMode The blend mode to use for drawing.
  * @param isRtl Whether the layout direction is Right-to-Left.
  * @param showDebugRectangles Whether to draw debug outlines around glyphs.
+ * @param unsungAlpha Opacity of the part that has not been sung yet; at 1 the line is drawn evenly.
  */
 fun DrawScope.drawLyricsLine(
     rowRenderData: List<RowRenderData>,
@@ -176,13 +182,14 @@ fun DrawScope.drawLyricsLine(
     blendMode: BlendMode,
     isRtl: Boolean,
     showDebugRectangles: Boolean = false,
-    showPhonetic: Boolean = true
+    showPhonetic: Boolean = true,
+    unsungAlpha: Float = DefaultUnsungAlpha
 ) {
     rowRenderData.forEach { rowData ->
         val rowLayouts = rowData.rowLayouts
         val lastSyllableEnd = rowData.lastSyllableEnd
 
-        if (currentTimeMs >= lastSyllableEnd) {
+        if (currentTimeMs >= lastSyllableEnd || unsungAlpha >= 1f) {
             drawRowText(rowLayouts, color, blendMode, showDebugRectangles, currentTimeMs, showPhonetic)
             return@forEach
         }
@@ -193,7 +200,7 @@ fun DrawScope.drawLyricsLine(
 
             drawRowText(rowLayouts, color, blendMode, showDebugRectangles, currentTimeMs, showPhonetic)
 
-            val progressBrush = createLineGradientBrush(rowData, currentTimeMs, isRtl)
+            val progressBrush = createLineGradientBrush(rowData, currentTimeMs, isRtl, unsungAlpha)
             drawRect(
                 brush = progressBrush,
                 topLeft = layerBounds.topLeft,
@@ -395,6 +402,7 @@ private fun DrawScope.drawRowText(
  * @param isDuoView Whether this line is part of a duet view.
  * @param textMeasurer Text measurer for layout (default provided).
  * @param lineSpacingScale Scales the space around the line and between its wrapped rows; one row keeps its height.
+ * @param unsungAlpha Opacity of words that have not been sung yet, read while drawing.
  */
 @Composable
 fun KaraokeLineText(
@@ -413,7 +421,8 @@ fun KaraokeLineText(
     precalculatedLayouts: List<SyllableLayout>? = null,
     isDuoView: Boolean = false,
     textMeasurer: TextMeasurer = rememberTextMeasurer(),
-    lineSpacingScale: Float = 1f
+    lineSpacingScale: Float = 1f,
+    unsungAlpha: () -> Float = { DefaultUnsungAlpha }
 ) {
     val isLineRtl = remember(line.syllables) { line.syllables.any { it.content.isRtl() } }
 
@@ -634,7 +643,8 @@ fun KaraokeLineText(
                     blendMode = blendMode,
                     isRtl = isLineRtl,
                     showDebugRectangles = showDebugRectangles,
-                    showPhonetic = showPhonetic
+                    showPhonetic = showPhonetic,
+                    unsungAlpha = unsungAlpha()
                 )
             }
         }
