@@ -1,7 +1,6 @@
 package com.mocharealm.accompanist.lyrics.ui.utils.modifier
 
 import androidx.compose.animation.core.DeferredTargetAnimation
-import androidx.compose.animation.core.ExperimentalAnimatableApi
 import androidx.compose.animation.core.VectorConverter
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
@@ -20,7 +19,6 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.round
 
-@OptIn(ExperimentalAnimatableApi::class)
 class SpringPlacementModifierNode(
     var lookaheadScope: LookaheadScope,
     var itemKey: Any,
