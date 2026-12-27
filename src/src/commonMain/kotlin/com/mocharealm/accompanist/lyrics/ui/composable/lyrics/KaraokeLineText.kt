@@ -24,6 +24,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -53,13 +54,9 @@ import com.mocharealm.accompanist.lyrics.core.model.karaoke.KaraokeAlignment
 import com.mocharealm.accompanist.lyrics.core.model.karaoke.KaraokeLine
 import com.mocharealm.accompanist.lyrics.ui.utils.LayerPaint
 import com.mocharealm.accompanist.lyrics.ui.utils.easing.Bounce
-import com.mocharealm.accompanist.lyrics.ui.utils.easing.DipAndRise
-import com.mocharealm.accompanist.lyrics.ui.utils.easing.Swell
-import com.mocharealm.accompanist.lyrics.ui.utils.isPunctuation
 import com.mocharealm.accompanist.lyrics.ui.utils.isRtl
 import kotlin.math.roundToInt
 
-private const val FixedSimpleAnimationDurationMs = 700f
 private const val MaxSimpleFloatOffsetY = 4f
 private val SimpleFloatEasing = CubicBezierEasing(0.0f, 0.0f, 0.2f, 1.0f)
 
@@ -186,11 +183,8 @@ fun DrawScope.drawLyricsLine(
     unsungAlpha: Float = DefaultUnsungAlpha
 ) {
     rowRenderData.forEach { rowData ->
-        val rowLayouts = rowData.rowLayouts
-        val lastSyllableEnd = rowData.lastSyllableEnd
-
-        if (currentTimeMs >= lastSyllableEnd || unsungAlpha >= 1f) {
-            drawRowText(rowLayouts, color, blendMode, showDebugRectangles, currentTimeMs, showPhonetic)
+        if (currentTimeMs >= rowData.lastSyllableEnd || unsungAlpha >= 1f) {
+            drawRowText(rowData, color, blendMode, showDebugRectangles, currentTimeMs, showPhonetic)
             return@forEach
         }
 
@@ -198,7 +192,7 @@ fun DrawScope.drawLyricsLine(
             val layerBounds = rowData.layerBounds
             canvas.saveLayer(layerBounds, LayerPaint)
 
-            drawRowText(rowLayouts, color, blendMode, showDebugRectangles, currentTimeMs, showPhonetic)
+            drawRowText(rowData, color, blendMode, showDebugRectangles, currentTimeMs, showPhonetic)
 
             val progressBrush = createLineGradientBrush(rowData, currentTimeMs, isRtl, unsungAlpha)
             drawRect(
@@ -215,7 +209,7 @@ fun DrawScope.drawLyricsLine(
 /**
  * Draws text for a single row, handling word and character animations.
  *
- * @param rowLayouts The layouts for syllables in this row.
+ * @param rowData The syllables of this row and what is known about them before drawing.
  * @param drawColor The color to draw the text with.
  * @param blendMode The blend mode to use.
  * @param showDebugRectangles Whether to show debug bounds.
@@ -223,19 +217,18 @@ fun DrawScope.drawLyricsLine(
  * @param showPhonetic Whether to show syllable-level phonetics.
  */
 private fun DrawScope.drawRowText(
-    rowLayouts: List<SyllableLayout>,
+    rowData: RowRenderData,
     drawColor: Color,
     blendMode: BlendMode,
     showDebugRectangles: Boolean,
     currentTimeMs: Int,
     showPhonetic: Boolean = true
 ) {
-    rowLayouts.forEachIndexed { index, syllableLayout ->
+    rowData.rowLayouts.forEachIndexed { index, syllableLayout ->
         val wordAnimInfo = syllableLayout.wordAnimInfo
         val phoneticDrawColor = drawColor.copy(alpha = 0.4f)
 
         if (wordAnimInfo != null) {
-            val fastCharAnimationThresholdMs = 200f
             val awesomeDuration = wordAnimInfo.wordDuration * 0.8f
 
             val charLayouts = syllableLayout.charLayouts ?: emptyList()
@@ -244,10 +237,8 @@ private fun DrawScope.drawRowText(
             val numCharsInWord = wordAnimInfo.wordContent.length
             val earliestStartTime = wordAnimInfo.wordStartTime
             val latestStartTime = wordAnimInfo.wordEndTime - awesomeDuration
-            val animationIntensityBase =
-                ((wordAnimInfo.wordDuration - fastCharAnimationThresholdMs * numCharsInWord) / 1000)
-            val dipAndRise = DipAndRise(dip = (0.5 * animationIntensityBase).coerceIn(0.0, 0.5))
-            val swell = Swell((0.1 * animationIntensityBase).coerceIn(0.0, 0.1))
+            val dipAndRise = wordAnimInfo.dipAndRise
+            val swell = wordAnimInfo.swell
 
             syllableLayout.syllable.content.forEachIndexed { charIndex, _ ->
                 val singleCharLayoutResult =
@@ -324,22 +315,8 @@ private fun DrawScope.drawRowText(
                 }
             }
         } else {
-            val driverLayout = if (syllableLayout.syllable.content.trim().isPunctuation()) {
-                var searchIndex = index - 1
-                while (searchIndex >= 0) {
-                    val candidate = rowLayouts[searchIndex]
-                    if (!candidate.syllable.content.trim().isPunctuation()) {
-                        break
-                    }
-                    searchIndex--
-                }
-                if (searchIndex < 0) syllableLayout else rowLayouts[searchIndex]
-            } else {
-                syllableLayout
-            }
-
-            val timeSinceStart = currentTimeMs - driverLayout.syllable.start
-            val animationProgress = (timeSinceStart / FixedSimpleAnimationDurationMs).coerceIn(0f, 1f)
+            val timeSinceStart = currentTimeMs - rowData.riseStarts[index]
+            val animationProgress = (timeSinceStart / SyllableRiseDurationMs.toFloat()).coerceIn(0f, 1f)
 
             val floatCurveValue = SimpleFloatEasing.transform(1f - animationProgress)
             val floatOffset = MaxSimpleFloatOffsetY * floatCurveValue
@@ -634,8 +611,18 @@ fun KaraokeLineText(
                 height
             }
 
+            // A line that is not being sung keeps one time, so its canvas is not drawn on every update
+            val drawnTime = remember(rowRenderData, renderTimeProvider) {
+                val changing = rowRenderData.changingTimes()
+                derivedStateOf {
+                    if (changing.isEmpty()) 0 else renderTimeProvider().coerceIn(changing)
+                }
+            }
+
             Canvas(modifier = Modifier.size(maxWidth, (totalHeight.roundToInt() + 8).toDp())) {
-                val time = renderTimeProvider()
+                // Only the value above asks for a new picture. The picture itself uses the time of
+                // now, also when the provider reads something Compose cannot watch
+                val time = drawnTime.value.let { Snapshot.withoutReadObservation(renderTimeProvider) }
                 drawLyricsLine(
                     rowRenderData = rowRenderData,
                     currentTimeMs = time,

@@ -7,11 +7,19 @@ import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.TextStyle
 import com.mocharealm.accompanist.lyrics.core.model.karaoke.KaraokeSyllable
+import com.mocharealm.accompanist.lyrics.ui.utils.easing.DipAndRise
+import com.mocharealm.accompanist.lyrics.ui.utils.easing.Swell
 import com.mocharealm.accompanist.lyrics.ui.utils.isArabic
 import com.mocharealm.accompanist.lyrics.ui.utils.isDevanagari
 import com.mocharealm.accompanist.lyrics.ui.utils.isPunctuation
 import com.mocharealm.accompanist.lyrics.ui.utils.isPureCjk
 import kotlin.math.pow
+
+/** Words sung faster than this per character move as a whole instead of character by character. */
+private const val FastCharAnimationThresholdMs = 200f
+
+/** How long a syllable takes to rise once it is sung. */
+internal const val SyllableRiseDurationMs = 700
 
 @Stable
 data class SyllableLayout(
@@ -37,7 +45,14 @@ data class WordAnimationInfo(
     val wordEndTime: Long,
     val wordContent: String,
     val wordDuration: Long = wordEndTime - wordStartTime
-)
+) {
+    private val intensity =
+        (wordDuration - FastCharAnimationThresholdMs * wordContent.length) / 1000
+
+    /** These depend on the word alone, so drawing reuses them instead of solving them every frame. */
+    internal val dipAndRise = DipAndRise(dip = (0.5 * intensity).coerceIn(0.0, 0.5))
+    internal val swell = Swell((0.1 * intensity).coerceIn(0.0, 0.1))
+}
 
 @Stable
 data class WrappedLine(
@@ -53,7 +68,45 @@ data class RowRenderData(
     val firstSyllableStart: Int,
     val lastSyllableEnd: Int,
     val layerBounds: Rect
-)
+) {
+    /** When each syllable starts to rise; punctuation rises together with the word before it. */
+    internal val riseStarts = rowLayouts.riseStarts()
+}
+
+private fun List<SyllableLayout>.riseStarts(): IntArray {
+    val starts = IntArray(size)
+    var previousWordStart: Int? = null
+    forEachIndexed { index, layout ->
+        val ownStart = layout.syllable.start
+        if (layout.syllable.content.trim().isPunctuation()) {
+            starts[index] = previousWordStart ?: ownStart
+        } else {
+            starts[index] = ownStart
+            previousWordStart = ownStart
+        }
+    }
+    return starts
+}
+
+/**
+ * The times between which the picture of a line changes. Before and after it stays the same, so a
+ * line that waits for its turn or is already over need not be drawn again.
+ */
+internal fun List<RowRenderData>.changingTimes(): IntRange {
+    // An unknown end is Int.MAX_VALUE, so the sums need more room than an Int has
+    var first = Long.MAX_VALUE
+    var last = Long.MIN_VALUE
+    forEach { row ->
+        row.rowLayouts.forEachIndexed { index, layout ->
+            first = minOf(first, layout.syllable.start.toLong())
+            last = maxOf(last, layout.syllable.end.toLong(), row.riseStarts[index].toLong() + SyllableRiseDurationMs)
+        }
+    }
+    if (first > last) return IntRange.EMPTY
+    // One step of room on both sides keeps rounding inside the range
+    val ints = Int.MIN_VALUE.toLong()..Int.MAX_VALUE.toLong()
+    return (first - 1).coerceIn(ints).toInt()..(last + 1).coerceIn(ints).toInt()
+}
 
 fun calculateRowRenderData(
     lineLayouts: List<List<SyllableLayout>>,
@@ -128,7 +181,6 @@ fun measureSyllablesAndDetermineAnimation(
     spaceWidth: Float
 ): List<SyllableLayout> {
     val words = groupIntoWords(syllables)
-    val fastCharAnimationThresholdMs = 200f
 
     return words.flatMapIndexed { wordIndex, word ->
         val wordContent = word.joinToString("") { it.content }
@@ -140,7 +192,7 @@ fun measureSyllablesAndDetermineAnimation(
         }
 
         val useAwesomeAnimation =
-            perCharDuration > fastCharAnimationThresholdMs && wordDuration >= 1000
+            perCharDuration > FastCharAnimationThresholdMs && wordDuration >= 1000
                     && !wordContent.shouldUseSimpleAnimation()
                     && !isAccompanimentLine
 
@@ -402,15 +454,17 @@ fun calculateStaticLineLayout(
         }
     }
 
+    val pivotByWord = layoutsByWord.mapValues { (_, layouts) ->
+        val minX = layouts.minOf { it.position.x }
+        val maxX = layouts.maxOf { it.position.x + it.width }
+        val bottomY = layouts.maxOf { it.position.y + it.textLayoutResult.size.height }
+        Offset(x = (minX + maxX) / 2f, y = bottomY)
+    }
+
     return positionedLines.map { line ->
         line.map { positionedLayout ->
-            val wordLayouts = layoutsByWord.getValue(positionedLayout.wordId)
-            val minX = wordLayouts.minOf { it.position.x }
-            val maxX = wordLayouts.maxOf { it.position.x + it.width }
-            val bottomY = wordLayouts.maxOf { it.position.y + it.textLayoutResult.size.height }
-
             positionedLayout.copy(
-                wordPivot = Offset(x = (minX + maxX) / 2f, y = bottomY),
+                wordPivot = pivotByWord.getValue(positionedLayout.wordId),
                 wordAnimInfo = animInfoByWord[positionedLayout.wordId],
                 charOffsetInWord = charOffsetsBySyllable[positionedLayout] ?: 0
             )

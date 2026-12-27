@@ -392,6 +392,18 @@ private suspend fun LazyListState.realignFocusedLineAfterLayout(
     }
 }
 
+/** Breathing dots fill a pause that is longer than this. */
+private const val BreathingDotsPauseMs = 5000
+
+/**
+ * Whether anything in these lyrics moves with every frame: words that light up while they are sung,
+ * or breathing dots in a long pause. Plain lines only change when the next one begins.
+ */
+fun SyncedLyrics.movesWithEveryFrame(): Boolean =
+    lines.any { it is KaraokeLine } ||
+        (lines.firstOrNull()?.start ?: 0) > BreathingDotsPauseMs ||
+        lines.zipWithNext().any { (previous, next) -> next.start - previous.end > BreathingDotsPauseMs }
+
 /**
  * A comprehensive lyrics view that supports Karaoke and Synced lyrics with advanced rendering.
  *
@@ -592,7 +604,7 @@ fun KaraokeLyricsView(
     val haveDotsIntro by remember(firstLine) {
         derivedStateOf {
             if (firstLine == null) false
-            else (firstLine.start > 5000)
+            else (firstLine.start > BreathingDotsPauseMs)
         }
     }
 
@@ -630,7 +642,7 @@ fun KaraokeLyricsView(
             val line = lyrics.lines[index]
             val previousLine = lyrics.lines.getOrNull(index - 1)
             previousLine != null &&
-                (line.start - previousLine.end > 5000) &&
+                (line.start - previousLine.end > BreathingDotsPauseMs) &&
                 currentTimeMs in previousLine.end..line.start
         }
         val activeIntro = haveDotsIntro && currentTimeMs in 0 until (firstLine?.start ?: 0)

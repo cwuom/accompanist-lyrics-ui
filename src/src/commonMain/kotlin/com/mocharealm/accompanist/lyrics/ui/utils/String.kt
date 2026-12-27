@@ -92,14 +92,18 @@ fun String.isPunctuation(): Boolean {
     return isNotEmpty() && all { char ->
         char.isWhitespace() ||
             char in ".,!?;:\"'()[]{}…—–-、。，！？；：\"\"''（）【】《》～·" ||
-            Character.getType(char) in setOf(
-                Character.CONNECTOR_PUNCTUATION.toInt(),
-                Character.DASH_PUNCTUATION.toInt(),
-                Character.END_PUNCTUATION.toInt(),
-                Character.FINAL_QUOTE_PUNCTUATION.toInt(),
-                Character.INITIAL_QUOTE_PUNCTUATION.toInt(),
-                Character.OTHER_PUNCTUATION.toInt(),
-                Character.START_PUNCTUATION.toInt()
-            )
+            char.isPunctuationCategory()
     }
+}
+
+private fun Char.isPunctuationCategory(): Boolean = when (Character.getType(this).toByte()) {
+    Character.CONNECTOR_PUNCTUATION,
+    Character.DASH_PUNCTUATION,
+    Character.END_PUNCTUATION,
+    Character.FINAL_QUOTE_PUNCTUATION,
+    Character.INITIAL_QUOTE_PUNCTUATION,
+    Character.OTHER_PUNCTUATION,
+    Character.START_PUNCTUATION -> true
+
+    else -> false
 }

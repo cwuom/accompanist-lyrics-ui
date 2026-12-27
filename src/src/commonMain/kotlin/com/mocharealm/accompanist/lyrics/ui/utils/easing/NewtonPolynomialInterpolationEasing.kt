@@ -5,8 +5,8 @@ import androidx.compose.animation.core.Easing
 class NewtonPolynomialInterpolationEasing(points: List<Pair<Double, Double>>): Easing {
     constructor(vararg points: Pair<Double, Double>) : this(points.toList())
 
-    private val dividedDifferences: List<Double>
-    private val xValues: List<Double>
+    private val dividedDifferences: DoubleArray
+    private val xValues: DoubleArray
 
     init {
         require(points.map { it.first }.toSet().size == points.size) {
@@ -14,7 +14,7 @@ class NewtonPolynomialInterpolationEasing(points: List<Pair<Double, Double>>): E
         }
 
         val n = points.size
-        xValues = points.map { it.first }
+        xValues = DoubleArray(n) { i -> points[i].first }
 
         val table = Array(n) { DoubleArray(n) }
 
@@ -28,7 +28,7 @@ class NewtonPolynomialInterpolationEasing(points: List<Pair<Double, Double>>): E
             }
         }
 
-        dividedDifferences = List(n) { i -> table[i][i] }
+        dividedDifferences = DoubleArray(n) { i -> table[i][i] }
     }
 
     /**
