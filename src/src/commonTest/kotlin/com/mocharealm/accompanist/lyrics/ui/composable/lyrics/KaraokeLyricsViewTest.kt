@@ -1,5 +1,10 @@
 package com.mocharealm.accompanist.lyrics.ui.composable.lyrics
 
+import com.mocharealm.accompanist.lyrics.core.model.SyncedLyrics
+import com.mocharealm.accompanist.lyrics.core.model.karaoke.KaraokeAlignment
+import com.mocharealm.accompanist.lyrics.core.model.karaoke.KaraokeLine
+import com.mocharealm.accompanist.lyrics.core.model.karaoke.KaraokeSyllable
+import com.mocharealm.accompanist.lyrics.core.model.synced.SyncedLine
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
@@ -225,4 +230,48 @@ class KaraokeLyricsViewTest {
             shouldRealignFocusedLineAfterLayout(previousAutoScrollIndex = 6, targetIndex = 6)
         )
     }
+
+    @Test
+    fun `the focus stays equal until another line, gap or intro begins`() {
+        val lyrics = SyncedLyrics(
+            listOf(
+                SyncedLine("one", null, 6_000, 8_000),
+                SyncedLine("two", null, 8_000, 9_000),
+                SyncedLine("three", null, 20_000, 22_000)
+            )
+        )
+        val ends = intArrayOf(8_000, 9_000, 22_000)
+        val changes = mutableListOf<Pair<Int, FocusState>>()
+        for (time in 0..23_000 step 10) {
+            val focus = lyrics.focusAt(time, ends, emptyMap(), haveDotsIntro = true)
+            if (changes.lastOrNull()?.second != focus) changes += time to focus
+        }
+
+        assertEquals(
+            listOf(
+                0 to FocusState(0, emptyList(), null, true),
+                6_000 to FocusState(0, listOf(0), null, false),
+                8_000 to FocusState(1, listOf(1), null, false),
+                9_000 to FocusState(2, emptyList(), 2, false),
+                20_000 to FocusState(2, listOf(2), 2, false),
+                20_010 to FocusState(2, listOf(2), null, false),
+                22_000 to FocusState(2, emptyList(), null, false)
+            ),
+            changes
+        )
+    }
+
+    @Test
+    fun `an accompaniment brings its main line into focus`() {
+        val lyrics = SyncedLyrics(listOf(SyncedLine("main", null, 1_000, 2_000), backing(1_500, 3_000)))
+
+        assertEquals(
+            FocusState(1, listOf(0, 1), null, false),
+            lyrics.focusAt(2_500, intArrayOf(2_000, 3_000), mapOf(1 to 0), haveDotsIntro = false)
+        )
+    }
+
+    private fun backing(start: Int, end: Int) = KaraokeLine.AccompanimentKaraokeLine(
+        listOf(KaraokeSyllable("ooh", start, end)), null, KaraokeAlignment.Start, start, end
+    )
 }

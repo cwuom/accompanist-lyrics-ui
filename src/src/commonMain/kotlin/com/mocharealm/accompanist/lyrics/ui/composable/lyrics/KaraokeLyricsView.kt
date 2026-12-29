@@ -75,6 +75,47 @@ internal data class FocusState(
     val activeIntro: Boolean
 )
 
+/** What is sung at [currentTimeMs]. Equal answers for different times mean that no line has to change */
+internal fun SyncedLyrics.focusAt(
+    currentTimeMs: Int,
+    effectiveEndTimes: IntArray,
+    accompanimentToMainMap: Map<Int, Int>,
+    haveDotsIntro: Boolean
+): FocusState {
+    val activeIndex = lines.indices.find { idx ->
+        currentTimeMs >= lines[idx].start && currentTimeMs < effectiveEndTimes[idx]
+    }
+
+    val first = if (activeIndex != null) {
+        activeIndex
+    } else {
+        val nextIdx = lines.indexOfFirst { it.start > currentTimeMs }
+        if (nextIdx != -1) nextIdx else lines.lastIndex
+    }
+
+    val base = lines.indices.filter { index ->
+        currentTimeMs >= lines[index].start && currentTimeMs < effectiveEndTimes[index]
+    }
+    val result = base.toMutableSet()
+    base.forEach { index ->
+        val line = lines.getOrNull(index)
+        if (line is KaraokeLine && line is KaraokeLine.AccompanimentKaraokeLine) {
+            accompanimentToMainMap[index]?.let { result.add(it) }
+        }
+    }
+
+    val activeInterludeIndex = lines.indices.find { index ->
+        val line = lines[index]
+        val previousLine = lines.getOrNull(index - 1)
+        previousLine != null &&
+            (line.start - previousLine.end > BreathingDotsPauseMs) &&
+            currentTimeMs in previousLine.end..line.start
+    }
+    val activeIntro = haveDotsIntro && currentTimeMs in 0 until (lines.firstOrNull()?.start ?: 0)
+
+    return FocusState(first, result.toList().sorted(), activeInterludeIndex, activeIntro)
+}
+
 private const val InitialPlacementSuppressionMs = 80L
 private const val FocusFollowPlacementSuppressionMs = 0L
 private const val FocusJumpPlacementSuppressionMs = 220L
@@ -608,47 +649,13 @@ fun KaraokeLyricsView(
         }
     }
 
-    val currentTimeMs = currentPositionState.value()
-    val lyricsFocusState = remember(
-        lyrics,
-        effectiveEndTimes,
-        accompanimentToMainMap,
-        haveDotsIntro,
-        currentTimeMs
-    ) {
-        val activeIndex = lyrics.lines.indices.find { idx ->
-            currentTimeMs >= lyrics.lines[idx].start && currentTimeMs < effectiveEndTimes[idx]
+    // The position moves many times a second, the focus a few times a minute. Every visible line
+    // reads the focus, so the lines are only composed again once it really changes
+    val lyricsFocusState = remember(lyrics, effectiveEndTimes, accompanimentToMainMap, haveDotsIntro) {
+        derivedStateOf {
+            lyrics.focusAt(currentPositionState.value(), effectiveEndTimes, accompanimentToMainMap, haveDotsIntro)
         }
-
-        val first = if (activeIndex != null) {
-            activeIndex
-        } else {
-            val nextIdx = lyrics.lines.indexOfFirst { it.start > currentTimeMs }
-            if (nextIdx != -1) nextIdx else lyrics.lines.lastIndex
-        }
-
-        val base = lyrics.lines.indices.filter { index ->
-            currentTimeMs >= lyrics.lines[index].start && currentTimeMs < effectiveEndTimes[index]
-        }
-        val result = base.toMutableSet()
-        base.forEach { index ->
-            val line = lyrics.lines.getOrNull(index)
-            if (line is KaraokeLine && line is KaraokeLine.AccompanimentKaraokeLine) {
-                accompanimentToMainMap[index]?.let { result.add(it) }
-            }
-        }
-
-        val activeInterludeIndex = lyrics.lines.indices.find { index ->
-            val line = lyrics.lines[index]
-            val previousLine = lyrics.lines.getOrNull(index - 1)
-            previousLine != null &&
-                (line.start - previousLine.end > BreathingDotsPauseMs) &&
-                currentTimeMs in previousLine.end..line.start
-        }
-        val activeIntro = haveDotsIntro && currentTimeMs in 0 until (firstLine?.start ?: 0)
-
-        FocusState(first, result.toList().sorted(), activeInterludeIndex, activeIntro)
-    }
+    }.value
 
     val scrollInCode = remember { mutableStateOf(false) }
     val lastAutoScrollIndex = remember(lyrics) { mutableStateOf<Int?>(null) }
