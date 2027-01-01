@@ -10,6 +10,7 @@ import com.mocharealm.accompanist.lyrics.core.model.karaoke.KaraokeSyllable
 import com.mocharealm.accompanist.lyrics.ui.utils.easing.DipAndRise
 import com.mocharealm.accompanist.lyrics.ui.utils.easing.Swell
 import com.mocharealm.accompanist.lyrics.ui.utils.isArabic
+import com.mocharealm.accompanist.lyrics.ui.utils.isCjk
 import com.mocharealm.accompanist.lyrics.ui.utils.isDevanagari
 import com.mocharealm.accompanist.lyrics.ui.utils.isPunctuation
 import com.mocharealm.accompanist.lyrics.ui.utils.isPureCjk
@@ -37,6 +38,10 @@ data class SyllableLayout(
     val firstBaseline: Float = 0f,
     val phonetic: String? = null,
     val phoneticLayoutResult: TextLayoutResult? = null,
+    /** Syllables that swell and glow together. Lines only break between words, which can be longer. */
+    val animationId: Int = wordId,
+    /** Share of the swell that is left so that the ends of a wide word stay inside the line. */
+    val swellFactor: Float = 1f,
 )
 
 @Stable
@@ -51,7 +56,8 @@ data class WordAnimationInfo(
 
     /** These depend on the word alone, so drawing reuses them instead of solving them every frame. */
     internal val dipAndRise = DipAndRise(dip = (0.5 * intensity).coerceIn(0.0, 0.5))
-    internal val swell = Swell((0.1 * intensity).coerceIn(0.0, 0.1))
+    internal val swellPeak = (0.1 * intensity).coerceIn(0.0, 0.1)
+    internal val swell = Swell(swellPeak)
 }
 
 @Stable
@@ -129,8 +135,9 @@ fun calculateRowRenderData(
         }
 
         val verticalPadding = (totalHeight * 0.1f) * density
-        val horizontalPadding = ((totalMaxX - totalMinX) * 0.2f) * density
         val edgePaddingPx = edgePaddingDp * density
+        // The share of the width alone would cut off the glow of a short word
+        val horizontalPadding = ((totalMaxX - totalMinX) * 0.2f) * density + edgePaddingPx
 
         RowRenderData(
             rowLayouts = rowLayouts,
@@ -172,6 +179,36 @@ fun groupIntoWords(syllables: List<KaraokeSyllable>): List<List<KaraokeSyllable>
     return words
 }
 
+/**
+ * Splits a word into the parts that swell and glow together.
+ *
+ * Text without spaces counts as one word, so a word that is followed by Chinese or Japanese reaches to
+ * the end of the line. It would swell around the middle of all of it, which pushes its ends out of the
+ * line, and glow all at once. Each of those characters is a part of its own; punctuation stays with
+ * what it follows.
+ */
+internal fun splitIntoAnimatedParts(word: List<KaraokeSyllable>): List<List<KaraokeSyllable>> {
+    val parts = mutableListOf<MutableList<KaraokeSyllable>>()
+    var isAfterCjk = false
+    word.forEach { syllable ->
+        val isPunctuation = syllable.content.isPunctuation()
+        val isCjk = !isPunctuation && syllable.content.any { it.isCjk() }
+        if (parts.isEmpty() || (!isPunctuation && (isCjk || isAfterCjk))) {
+            parts.add(mutableListOf(syllable))
+        } else {
+            parts.last().add(syllable)
+        }
+        if (!isPunctuation) isAfterCjk = isCjk
+    }
+    return parts
+}
+
+private fun List<KaraokeSyllable>.isHeldLongEnoughToGlow(): Boolean {
+    val length = sumOf { it.content.length }
+    val duration = if (isNotEmpty()) last().end - first().start else 0
+    return length > 0 && duration >= 1000 && duration.toFloat() / length > FastCharAnimationThresholdMs
+}
+
 fun measureSyllablesAndDetermineAnimation(
     syllables: List<KaraokeSyllable>,
     textMeasurer: TextMeasurer,
@@ -182,21 +219,13 @@ fun measureSyllablesAndDetermineAnimation(
 ): List<SyllableLayout> {
     val words = groupIntoWords(syllables)
 
-    return words.flatMapIndexed { wordIndex, word ->
-        val wordContent = word.joinToString("") { it.content }
-        val wordDuration = if (word.isNotEmpty()) word.last().end - word.first().start else 0
-        val perCharDuration = if (wordContent.isNotEmpty() && wordDuration > 0) {
-            wordDuration.toFloat() / wordContent.length
-        } else {
-            0f
-        }
+    val parts = words.flatMapIndexed { wordIndex, word ->
+        val mayGlow = !isAccompanimentLine && !word.joinToString("") { it.content }.shouldUseSimpleAnimation()
+        splitIntoAnimatedParts(word).map { AnimatedPart(wordIndex, it, mayGlow && it.isHeldLongEnoughToGlow()) }
+    }
 
-        val useAwesomeAnimation =
-            perCharDuration > FastCharAnimationThresholdMs && wordDuration >= 1000
-                    && !wordContent.shouldUseSimpleAnimation()
-                    && !isAccompanimentLine
-
-        word.map { syllable ->
+    return parts.flatMapIndexed { partIndex, (wordIndex, part, useAwesomeAnimation) ->
+        part.map { syllable ->
             val layoutResult = textMeasurer.measure(syllable.content, style)
             val phoneticLayout = if (!syllable.phonetic.isNullOrBlank()) {
                 textMeasurer.measure(syllable.phonetic!!, phoneticStyle)
@@ -239,11 +268,18 @@ fun measureSyllablesAndDetermineAnimation(
                 charOriginalBounds = charBounds,
                 firstBaseline = layoutResult.firstBaseline,
                 phonetic = syllable.phonetic,
-                phoneticLayoutResult = phoneticLayout
+                phoneticLayoutResult = phoneticLayout,
+                animationId = partIndex
             )
         }
     }
 }
+
+private data class AnimatedPart(
+    val wordIndex: Int,
+    val syllables: List<KaraokeSyllable>,
+    val useAwesomeAnimation: Boolean
+)
 
 fun calculateGreedyWrappedLines(
     syllableLayouts: List<SyllableLayout>,
@@ -395,7 +431,7 @@ fun calculateStaticLineLayout(
     isRtl: Boolean,
     rowSpacingPx: Float = 0f
 ): List<List<SyllableLayout>> {
-    val layoutsByWord = mutableMapOf<Int, MutableList<SyllableLayout>>()
+    val layoutsByPart = mutableMapOf<Int, MutableList<SyllableLayout>>()
 
     val hasPhoneticInBlock = wrappedLines.any { wl -> wl.syllables.any { it.phoneticLayoutResult != null } }
 
@@ -424,7 +460,7 @@ fun calculateStaticLineLayout(
             val verticalOffset = maxBaselineInLine - initialLayout.firstBaseline
             val positionY = rowTopY + verticalOffset
             val positionedLayout = initialLayout.copy(position = Offset(positionX, positionY))
-            layoutsByWord.getOrPut(positionedLayout.wordId) { mutableListOf() }
+            layoutsByPart.getOrPut(positionedLayout.animationId) { mutableListOf() }
                 .add(positionedLayout)
 
             if (isRtl) {
@@ -437,12 +473,12 @@ fun calculateStaticLineLayout(
         }
     }
 
-    val animInfoByWord = mutableMapOf<Int, WordAnimationInfo>()
+    val animInfoByPart = mutableMapOf<Int, WordAnimationInfo>()
     val charOffsetsBySyllable = mutableMapOf<SyllableLayout, Int>()
 
-    layoutsByWord.forEach { (wordId, layouts) ->
+    layoutsByPart.forEach { (part, layouts) ->
         if (layouts.first().useAwesomeAnimation) {
-            animInfoByWord[wordId] = WordAnimationInfo(
+            animInfoByPart[part] = WordAnimationInfo(
                 wordStartTime = layouts.minOf { it.syllable.start }.toLong(),
                 wordEndTime = layouts.maxOf { it.syllable.end }.toLong(),
                 wordContent = layouts.joinToString("") { it.syllable.content })
@@ -454,22 +490,36 @@ fun calculateStaticLineLayout(
         }
     }
 
-    val pivotByWord = layoutsByWord.mapValues { (_, layouts) ->
-        val minX = layouts.minOf { it.position.x }
-        val maxX = layouts.maxOf { it.position.x + it.width }
-        val bottomY = layouts.maxOf { it.position.y + it.textLayoutResult.size.height }
-        Offset(x = (minX + maxX) / 2f, y = bottomY)
-    }
-
     return positionedLines.map { line ->
+        // A word that is broken over two rows swells in each of them; around one common point the rows would drift apart
+        val spanByPart = line.groupBy { it.animationId }.mapValues { (_, layouts) ->
+            Rect(
+                left = layouts.minOf { it.position.x },
+                top = layouts.minOf { it.position.y },
+                right = layouts.maxOf { it.position.x + it.width },
+                bottom = layouts.maxOf { it.position.y + it.textLayoutResult.size.height }
+            )
+        }
         line.map { positionedLayout ->
+            val span = spanByPart.getValue(positionedLayout.animationId)
+            val animInfo = animInfoByPart[positionedLayout.animationId]
             positionedLayout.copy(
-                wordPivot = pivotByWord.getValue(positionedLayout.wordId),
-                wordAnimInfo = animInfoByWord[positionedLayout.wordId],
-                charOffsetInWord = charOffsetsBySyllable[positionedLayout] ?: 0
+                wordPivot = span.bottomCenter,
+                wordAnimInfo = animInfo,
+                charOffsetInWord = charOffsetsBySyllable[positionedLayout] ?: 0,
+                swellFactor = resolveSwellFactor(span.width, animInfo?.swellPeak ?: 0.0, lineHeight * MaxSwellOverhang)
             )
         }
     }
+}
+
+/** How far the ends of a word may move out while it swells, as a share of the line height. */
+private const val MaxSwellOverhang = 0.2f
+
+/** The share of a swell of [peak] with which a word of [width] moves out by at most [maxOverhang] on each side. */
+internal fun resolveSwellFactor(width: Float, peak: Double, maxOverhang: Float): Float {
+    val overhang = width / 2f * peak.toFloat()
+    return if (overhang > maxOverhang) maxOverhang / overhang else 1f
 }
 
 fun trimDisplayLineTrailingSpaces(

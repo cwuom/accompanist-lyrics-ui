@@ -60,6 +60,9 @@ import kotlin.math.roundToInt
 private const val MaxSimpleFloatOffsetY = 4f
 private val SimpleFloatEasing = CubicBezierEasing(0.0f, 0.0f, 0.2f, 1.0f)
 
+/** Empty space above and below the words of a line. */
+internal val KaraokeLineVerticalPadding = 8.dp
+
 /** Opacity of words that have not been sung yet. */
 const val DefaultUnsungAlpha = 0.2f
 
@@ -256,7 +259,7 @@ private fun DrawScope.drawRowText(
                     )
 
                 val floatOffset = 4f * dipAndRise.transform(1.0f - awesomeProgress)
-                val scale = 1f + swell.transform(awesomeProgress)
+                val scale = 1f + swell.transform(awesomeProgress) * syllableLayout.swellFactor
 
                 val centeredOffsetX = (charBox.width - singleCharLayoutResult.size.width) / 2f
                 val xPos = syllableLayout.position.x + charBox.left + centeredOffsetX
@@ -299,7 +302,7 @@ private fun DrawScope.drawRowText(
                         )
 
                     val floatOffset = 4f * dipAndRise.transform(1.0f - awesomeProgress)
-                    val scale = 1f + swell.transform(awesomeProgress)
+                    val scale = 1f + swell.transform(awesomeProgress) * syllableLayout.swellFactor
 
                     val phoneticX = syllableLayout.position.x
                     val phoneticY =
@@ -491,7 +494,7 @@ fun KaraokeLineText(
 
     Column(
         modifier = modifier.fillMaxWidth().padding(
-            vertical = 8.dp * lineSpacingScale,
+            vertical = KaraokeLineVerticalPadding * lineSpacingScale,
             horizontal = if (line is KaraokeLine.AccompanimentKaraokeLine) 0.dp else 16.dp
         ),
         verticalArrangement = Arrangement.spacedBy(2.dp),

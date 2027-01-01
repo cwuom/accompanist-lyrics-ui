@@ -58,6 +58,8 @@ import com.mocharealm.accompanist.lyrics.core.model.karaoke.KaraokeAlignment
 import com.mocharealm.accompanist.lyrics.core.model.karaoke.KaraokeLine
 import com.mocharealm.accompanist.lyrics.core.model.synced.SyncedLine
 import com.mocharealm.accompanist.lyrics.ui.utils.isRtl
+import com.mocharealm.accompanist.lyrics.ui.utils.modifier.RowStack
+import com.mocharealm.accompanist.lyrics.ui.utils.modifier.StackedRow
 import com.mocharealm.accompanist.lyrics.ui.utils.modifier.springPlacement
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.CancellationException
@@ -812,6 +814,8 @@ fun KaraokeLyricsView(
             }
         }
     }
+    val rowStack = remember(lyrics) { RowStack() }
+    val rowSqueezePx = with(density) { (KaraokeLineVerticalPadding * lineSpacingScale).roundToPx() }
     LookaheadScope {
         Box(modifier = modifier.clipToBounds()) {
             LazyColumn(
@@ -905,7 +909,13 @@ fun KaraokeLyricsView(
                                         isManualScrolling = isManualScrolling,
                                         suppressPlacementAnimation = suppressPlacementAnimation.value
                                     ),
-                                    stiffness = dynamicStiffness
+                                    stiffness = dynamicStiffness,
+                                    place = StackedRow(
+                                        stack = rowStack,
+                                        index = index,
+                                        focusIndex = lyricsFocusState.firstIndex,
+                                        squeezePx = rowSqueezePx
+                                    )
                                 ),
                             horizontalAlignment = if (isVisualRightAligned) Alignment.End else Alignment.Start
                         ) {
